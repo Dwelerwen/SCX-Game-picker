@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+
+set -u
+
+STATE_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/scx-game-picker"
+STATE_FILE="$STATE_DIR/running"
+LOCK_FILE="$STATE_DIR/lock"
+
+mkdir -p "$STATE_DIR"
+
+# Read available schedulers dynamically.
+scheduler_output=$(scxctl list) || exit 1
+scheduler_list=$(printf '%s\n' "$scheduler_output" |
+  sed -n 's/.*\[\(.*\)\].*/\1/p' |
+  tr -d '"' | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+
+choices="Default (EEVDF)"
+while IFS= read -r scheduler; do
+  [[ -n "$scheduler" ]] && choices+="!$scheduler"
+done <<<"$scheduler_list"
+
+# Show the scheduler picker.
+selection=$(yad --form \
+  --css="$HOME/.config/scx-game-picker/style.css" \
+  --title="SCX Gaming Scheduler" \
+  --center \
+  --width=430 \
+  --text="Choose the scheduler for this game:" \
+  --field="Scheduler:CB" "$choices" \
+  --field="Mode:CB" 'Gaming!Auto' \
+  --separator='|' \
+  --button="Cancel:1" \
+  --button="Launch:0") || exit 0
+
+IFS='|' read -r scheduler mode <<<"$selection"
+mode=$(printf '%s' "$mode" | tr '[:upper:]' '[:lower:]')
+
+[[ -z "${scheduler:-}" ]] && exit 0
+
+if [[ $# -eq 0 ]]; then
+  yad --error --text="No game command was supplied."
+  exit 1
+fi
+
+apply_scheduler() {
+  local selected="$1"
+  local selected_mode="$2"
+  local state
+
+  state=$(cat /sys/kernel/sched_ext/state 2>/dev/null || echo disabled)
+
+  if [[ "$selected" == "Default (EEVDF)" ]]; then
+    if [[ "$state" == "enabled" ]]; then
+      scxctl stop
+    else
+      return 0
+    fi
+  elif [[ "$state" == "enabled" ]]; then
+    scxctl switch --sched "$selected" --mode "$selected_mode"
+  else
+    scxctl start --sched "$selected" --mode "$selected_mode"
+  fi
+}
+
+# Remove dead entries and register this game.
+exec 9>"$LOCK_FILE"
+flock -x 9
+
+touch "$STATE_FILE"
+tmp="$STATE_FILE.tmp"
+: >"$tmp"
+
+while IFS='|' read -r pid old_scheduler old_mode; do
+  [[ -z "$pid" ]] && continue
+  kill -0 "$pid" 2>/dev/null && printf '%s|%s|%s\n' \
+    "$pid" "$old_scheduler" "$old_mode" >>"$tmp"
+done <"$STATE_FILE"
+
+mv "$tmp" "$STATE_FILE"
+printf '%s|%s|%s\n' "$$" "$scheduler" "$mode" >>"$STATE_FILE"
+
+if ! apply_scheduler "$scheduler" "$mode"; then
+  sed -i "\|^$$|d" "$STATE_FILE"
+  flock -u 9
+  yad --error --text="Could not activate the selected scheduler."
+  exit 1
+fi
+
+flock -u 9
+
+cleanup() {
+  flock -x 9
+
+  tmp="$STATE_FILE.tmp"
+  : >"$tmp"
+
+  while IFS='|' read -r pid old_scheduler old_mode; do
+    [[ -z "$pid" || "$pid" == "$$" ]] && continue
+    kill -0 "$pid" 2>/dev/null && printf '%s|%s|%s\n' \
+      "$pid" "$old_scheduler" "$old_mode" >>"$tmp"
+  done <"$STATE_FILE"
+
+  mv "$tmp" "$STATE_FILE"
+
+  if [[ -s "$STATE_FILE" ]]; then
+    IFS='|' read -r _ last_scheduler last_mode < <(tail -n 1 "$STATE_FILE")
+    apply_scheduler "$last_scheduler" "$last_mode"
+  else
+    apply_scheduler "Default (EEVDF)" "Auto"
+  fi
+
+  flock -u 9
+}
+
+trap cleanup EXIT
+
+"$@"
+exit $?

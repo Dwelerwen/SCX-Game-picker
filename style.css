@@ -1,0 +1,62 @@
+window, dialog {
+    background-color: #1f1f1f;
+    color: #e2e2e2;
+}
+label {
+    color: #e2e2e2;
+}
+entry, combobox, combobox button, spinbutton {
+    background-color: #2b2b2b;
+    color: #e2e2e2;
+    border: 1px solid #55515f;
+    border-radius: 6px;
+    padding: 5px 8px;
+}
+button {
+    background-image: none;
+    background-color: #34313d;
+    color: #e2e2e2;
+    border: 1px solid #55515f;
+    border-radius: 7px;
+    padding: 6px 12px;
+}
+button:hover {
+    background-color: #494253;
+    border-color: #cfbdff;
+}
+button:focus, entry:focus, combobox:focus {
+    border-color: #cfbdff;
+    outline-color: #cfbdff;
+}
+selection {
+    background-color: #cfbdff;
+    color: #1f1f1f;
+}
+
+/* Dropdown menus */
+menu,
+.menu,
+popover,
+popover contents,
+list,
+row {
+    background-color: #1f1f1f;
+    color: #e2e2e2;
+}
+
+menuitem {
+    background-color: #1f1f1f;
+    color: #e2e2e2;
+    padding: 6px 10px;
+}
+
+menuitem:hover,
+.menuitem:hover,
+row:hover {
+    background-color: #494253;
+    color: #e2e2e2;
+}
+
+menuitem:disabled {
+    color: #c6c6c6;
+}
